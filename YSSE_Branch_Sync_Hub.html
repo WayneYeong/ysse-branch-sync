@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>YSSE FABRICATOR — Branch Sync Hub</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+* { box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; background:#F4F6F8; margin:0; color:#1B3A5C; }
+.hdr { background:#1B3A5C; color:#fff; padding:18px 24px; }
+.hdr h1 { margin:0; font-size:20px; }
+.hdr p { margin:4px 0 0; font-size:12px; color:#c8dff0; }
+.wrap { max-width: 900px; margin: 20px auto; padding: 0 16px 40px; }
+.card { background:#fff; border:1px solid #dde3e8; border-radius:8px; padding:18px 20px; margin-bottom:18px; }
+.card h2 { margin:0 0 12px; font-size:15px; color:#2E6DA4; border-bottom:2px solid #eef2f5; padding-bottom:8px; }
+label { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:#667; margin-bottom:4px; }
+input[type=text], input[type=file], select { width:100%; padding:8px 10px; border:1px solid #ccd5dc; border-radius:5px; font-size:13px; margin-bottom:12px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; }
+.row > div { flex:1; min-width:180px; }
+button { background:#2E6DA4; color:#fff; border:none; padding:9px 16px; border-radius:5px; font-size:13px; cursor:pointer; }
+button:hover { background:#255a89; }
+button.secondary { background:#6b7785; }
+button.danger { background:#c0392b; }
+button:disabled { background:#b6c4cf; cursor:not-allowed; }
+table { width:100%; border-collapse: collapse; font-size:13px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #eef2f5; }
+th { color:#667; font-size:11px; text-transform:uppercase; }
+.pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; }
+.pill-ok { background:#d4f4dd; color:#1a6640; }
+.muted { color:#778; font-size:12px; }
+.note { background:#fff8e1; border:1px solid #f0d98a; border-radius:6px; padding:10px 12px; font-size:12px; color:#7a5c00; margin-bottom:14px; }
+details summary { cursor:pointer; font-weight:700; color:#2E6DA4; margin-bottom:8px; }
+code { background:#eef2f5; padding:2px 5px; border-radius:3px; font-size:12px; }
+.hidden { display:none; }
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <h1>YSSE FABRICATOR SDN BHD</h1>
+  <p>Branch Sync Hub — share Project Tracker, Quotation &amp; Materials files between Johor Bahru and Kuching via Google Drive</p>
+</div>
+
+<div class="wrap">
+
+  <div class="note">
+    This tool does NOT replace or modify your Project Tracker or Quotation Calculator. It only moves the JSON files those tools already export/import, through a shared Google Drive folder, so both branches can exchange data. If this ever stops working, you can always upload/download the same files manually at <a href="https://drive.google.com" target="_blank" rel="noopener">drive.google.com</a> — your existing tools keep working either way.
+  </div>
+
+  <div class="card">
+    <h2>1. Setup (one-time per device)</h2>
+    <details>
+      <summary>Show setup instructions</summary>
+      <ol style="font-size:13px; line-height:1.6">
+        <li>Create a free Google Cloud project, enable the <b>Google Drive API</b>, and create an <b>OAuth Client ID</b> (Web application type) with this page's URL added as an Authorized JavaScript origin.</li>
+        <li>On the OAuth consent screen, keep it in <b>Testing</b> status and add both branch admins' Google account emails as <b>Test users</b> — this avoids needing Google's app verification.</li>
+        <li>Paste the Client ID below and click Save.</li>
+        <li>Sign in with Google, then click <b>Create Shared Folder</b> (only one branch needs to do this once).</li>
+        <li>Whoever created the folder: open it in Google Drive, click Share, and add the other branch admin's Google account with Editor access.</li>
+        <li>The other branch admin: paste the same <b>Folder ID</b> (shown after creation, or visible in the shared folder's Drive URL) into the Folder ID field below and click Save.</li>
+      </ol>
+    </details>
+    <div class="row">
+      <div>
+        <label>Google OAuth Client ID</label>
+        <input type="text" id="cfg-client-id" placeholder="xxxxxxxx.apps.googleusercontent.com">
+      </div>
+      <div>
+        <label>Shared Drive Folder ID</label>
+        <input type="text" id="cfg-folder-id" placeholder="Paste folder ID, or create one below after signing in">
+      </div>
+    </div>
+    <button onclick="saveConfig()">Save Settings</button>
+    <span id="cfg-status" class="muted"></span>
+  </div>
+
+  <div class="card">
+    <h2>2. Sign In</h2>
+    <div id="signed-out-view">
+      <button id="signin-btn" onclick="requestToken()" disabled>Sign in with Google</button>
+      <p class="muted">Enter and save your Client ID above first.</p>
+    </div>
+    <div id="signed-in-view" class="hidden">
+      <span class="pill pill-ok">Signed in</span>
+      <span id="signed-in-email" class="muted"></span>
+      <button class="secondary" onclick="signOut()" style="margin-left:10px">Sign out</button>
+      <div style="margin-top:12px">
+        <button onclick="createFolder()">Create Shared Folder</button>
+        <span class="muted">Only needed once, by whichever branch sets this up first.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card hidden" id="upload-card">
+    <h2>3. Upload a File to the Shared Folder</h2>
+    <div class="row">
+      <div>
+        <label>Branch</label>
+        <select id="up-branch">
+          <option value="JB">Johor Bahru</option>
+          <option value="Kuching">Kuching</option>
+        </select>
+      </div>
+      <div>
+        <label>File Type</label>
+        <select id="up-type">
+          <option value="Project Tracker Backup">Project Tracker Backup</option>
+          <option value="Quotation">Quotation</option>
+          <option value="Materials DB">Materials DB</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+    </div>
+    <label>Choose JSON file (from Project Tracker "Backup Data", Quotation Calculator "Save JSON", or Materials DB "Export")</label>
+    <input type="file" id="up-file" accept=".json">
+    <button onclick="uploadFile()">Upload to Shared Folder</button>
+    <span id="upload-status" class="muted"></span>
+  </div>
+
+  <div class="card hidden" id="files-card">
+    <h2>4. Files in Shared Folder</h2>
+    <button class="secondary" onclick="listFiles()">Refresh List</button>
+    <table style="margin-top:12px">
+      <thead><tr><th>File Name</th><th>Last Modified</th><th>Size</th><th></th></tr></thead>
+      <tbody id="files-body"><tr><td colspan="4" class="muted">No files loaded yet — click Refresh List.</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>How to use this with your existing tools</h2>
+    <p style="font-size:13px; line-height:1.6">
+      <b>To send data:</b> open Project Tracker and click <b>Backup Data</b> (or in Quotation Calculator, <b>Save JSON</b>; in Materials DB Manager, <b>Export</b>) to download a JSON file as you normally do — then come here and upload that same file.<br><br>
+      <b>To receive data:</b> come here, find the file the other branch uploaded, click <b>Download</b> — then open your tool and use its own <b>Restore Backup</b> / <b>Load JSON</b> / <b>Import</b> button and pick the file you just downloaded.
+    </p>
+  </div>
+
+</div>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+const SCOPE = 'https://www.googleapis.com/auth/drive';
+let accessToken = null;
+let tokenClient = null;
+
+function loadConfig(){
+  return {
+    clientId: localStorage.getItem('ysse_sync_client_id') || '',
+    folderId: localStorage.getItem('ysse_sync_folder_id') || ''
+  };
+}
+function saveConfig(){
+  const cid = document.getElementById('cfg-client-id').value.trim();
+  const fid = document.getElementById('cfg-folder-id').value.trim();
+  localStorage.setItem('ysse_sync_client_id', cid);
+  localStorage.setItem('ysse_sync_folder_id', fid);
+  document.getElementById('cfg-status').textContent = 'Saved.';
+  initGoogle();
+}
+function initFields(){
+  const cfg = loadConfig();
+  document.getElementById('cfg-client-id').value = cfg.clientId;
+  document.getElementById('cfg-folder-id').value = cfg.folderId;
+}
+
+function initGoogle(){
+  if(typeof google === 'undefined' || !google.accounts){ setTimeout(initGoogle, 300); return; }
+  const cfg = loadConfig();
+  const btn = document.getElementById('signin-btn');
+  if(!cfg.clientId){ btn.disabled = true; return; }
+  btn.disabled = false;
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: cfg.clientId,
+    scope: SCOPE,
+    callback: (resp) => {
+      if(resp.error){ alert('Sign-in failed: '+resp.error); return; }
+      accessToken = resp.access_token;
+      onSignedIn();
+    }
+  });
+}
+function requestToken(){
+  if(!tokenClient){ alert('Save your Client ID first.'); return; }
+  tokenClient.requestAccessToken();
+}
+function onSignedIn(){
+  document.getElementById('signed-out-view').classList.add('hidden');
+  document.getElementById('signed-in-view').classList.remove('hidden');
+  document.getElementById('upload-card').classList.remove('hidden');
+  document.getElementById('files-card').classList.remove('hidden');
+  fetch('https://www.googleapis.com/oauth2/v3/userinfo', {headers:{Authorization:'Bearer '+accessToken}})
+    .then(r=>r.json()).then(d=>{ document.getElementById('signed-in-email').textContent = d.email||''; });
+  if(loadConfig().folderId) listFiles();
+}
+function signOut(){
+  if(accessToken) google.accounts.oauth2.revoke(accessToken, ()=>{});
+  accessToken = null;
+  document.getElementById('signed-out-view').classList.remove('hidden');
+  document.getElementById('signed-in-view').classList.add('hidden');
+  document.getElementById('upload-card').classList.add('hidden');
+  document.getElementById('files-card').classList.add('hidden');
+}
+
+function createFolder(){
+  if(!accessToken){ alert('Sign in first.'); return; }
+  fetch('https://www.googleapis.com/drive/v3/files', {
+    method:'POST',
+    headers:{Authorization:'Bearer '+accessToken, 'Content-Type':'application/json'},
+    body: JSON.stringify({name:'YSSE FABRICATOR Sync', mimeType:'application/vnd.google-apps.folder'})
+  }).then(r=>r.json()).then(d=>{
+    if(d.id){
+      document.getElementById('cfg-folder-id').value = d.id;
+      saveConfig();
+      alert('Folder created. Folder ID: '+d.id+'\n\nNow open Google Drive, find "YSSE FABRICATOR Sync", right-click > Share, and add the other branch admin with Editor access. They should paste this same Folder ID into their copy of this page.');
+    } else {
+      alert('Could not create folder: '+JSON.stringify(d));
+    }
+  });
+}
+
+function uploadFile(){
+  const cfg = loadConfig();
+  if(!cfg.folderId){ alert('Set a Folder ID first (create one or paste a shared one).'); return; }
+  const fileInput = document.getElementById('up-file');
+  const file = fileInput.files[0];
+  if(!file){ alert('Choose a file first.'); return; }
+  const branch = document.getElementById('up-branch').value;
+  const type = document.getElementById('up-type').value;
+  const stamp = new Date().toISOString().slice(0,16).replace('T',' ');
+  const niceName = '['+stamp+'] '+branch+' - '+type+' - '+file.name;
+
+  const reader = new FileReader();
+  reader.onload = function(ev){
+    const metadata = {name: niceName, parents:[cfg.folderId]};
+    const boundary = '-------ysse' + Date.now();
+    const delimiter = "\r\n--" + boundary + "\r\n";
+    const closeDelim = "\r\n--" + boundary + "--";
+    const body = delimiter +
+      'Content-Type: application/json\r\n\r\n' + JSON.stringify(metadata) +
+      delimiter +
+      'Content-Type: application/json\r\n\r\n' + ev.target.result +
+      closeDelim;
+    fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+      method:'POST',
+      headers:{Authorization:'Bearer '+accessToken, 'Content-Type':'multipart/related; boundary="'+boundary+'"'},
+      body: body
+    }).then(r=>r.json()).then(d=>{
+      if(d.id){
+        document.getElementById('upload-status').textContent = 'Uploaded: '+niceName;
+        fileInput.value='';
+        listFiles();
+      } else {
+        document.getElementById('upload-status').textContent = 'Upload failed.';
+        alert('Upload failed: '+JSON.stringify(d));
+      }
+    });
+  };
+  reader.readAsText(file);
+}
+
+function listFiles(){
+  const cfg = loadConfig();
+  const tbody = document.getElementById('files-body');
+  if(!cfg.folderId){ tbody.innerHTML = '<tr><td colspan="4" class="muted">No Folder ID set yet.</td></tr>'; return; }
+  const params = new URLSearchParams({
+    q: "'"+cfg.folderId+"' in parents and trashed=false",
+    fields: 'files(id,name,modifiedTime,size)',
+    orderBy: 'modifiedTime desc'
+  });
+  fetch('https://www.googleapis.com/drive/v3/files?'+params.toString(), {
+    headers:{Authorization:'Bearer '+accessToken}
+  }).then(r=>r.json()).then(d=>{
+    const files = d.files||[];
+    tbody.innerHTML = '';
+    if(!files.length){ tbody.innerHTML = '<tr><td colspan="4" class="muted">No files yet.</td></tr>'; return; }
+    files.forEach(f=>{
+      const sizeKb = f.size ? (parseInt(f.size)/1024).toFixed(1)+' KB' : '';
+      const when = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString() : '';
+      const tr = document.createElement('tr');
+      const tdName = document.createElement('td'); tdName.textContent = f.name;
+      const tdWhen = document.createElement('td'); tdWhen.textContent = when;
+      const tdSize = document.createElement('td'); tdSize.textContent = sizeKb;
+      const tdActions = document.createElement('td');
+      const dlBtn = document.createElement('button'); dlBtn.className='secondary'; dlBtn.textContent='Download';
+      dlBtn.onclick = function(){ downloadFile(f.id, f.name); };
+      const delBtn = document.createElement('button'); delBtn.className='danger'; delBtn.style.marginLeft='6px'; delBtn.textContent='Delete';
+      delBtn.onclick = function(){ deleteFile(f.id); };
+      tdActions.appendChild(dlBtn); tdActions.appendChild(delBtn);
+      tr.appendChild(tdName); tr.appendChild(tdWhen); tr.appendChild(tdSize); tr.appendChild(tdActions);
+      tbody.appendChild(tr);
+    });
+  });
+}
+
+function downloadFile(id, name){
+  fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media', {
+    headers:{Authorization:'Bearer '+accessToken}
+  }).then(r=>r.blob()).then(blob=>{
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+  });
+}
+
+function deleteFile(id){
+  if(!confirm('Delete this file from the shared folder? This cannot be undone.')) return;
+  fetch('https://www.googleapis.com/drive/v3/files/'+id, {
+    method:'DELETE',
+    headers:{Authorization:'Bearer '+accessToken}
+  }).then(function(){ listFiles(); });
+}
+
+initFields();
+window.addEventListener('load', initGoogle);
+</script>
+</body>
+</html>
